@@ -3,7 +3,7 @@
 PREDIKSI KESULITAN KEUANGAN PERUSAHAAN PROPERTI INDONESIA
 Menggunakan Model Altman Z"-Score (Emerging Market) + MDA Baru + Random Forest
 =============================================================================
-Rumus Altman Asli:
+Rumus Altman Original:
   Z" = 6.56*X1 + 3.26*X2 + 6.72*X3 + 1.05*X4
 
 Rumus MDA Baru (diturunkan dari data):
@@ -30,6 +30,7 @@ import plotly.graph_objects as go
 import plotly.express as px
 from plotly.subplots import make_subplots
 import warnings
+import hmac
 import io
 import re
 import time
@@ -66,7 +67,7 @@ TRANSLATIONS: dict[str, str] = {
     "train_split":        "Proporsi training (%)",
     "test_split_cap":     "Proporsi testing:",
     "random_seed":        "Random seed",
-    "altman_cutoff":      "📌 Cutoff Altman Asli",
+    "altman_cutoff":      "📌 Cutoff Altman Original",
     "mda_cutoff":         "🆕 Cutoff MDA Baru",
     "app_footer":         "Prediksi Kesulitan Keuangan | Altman Z\"-Score & MDA Baru",
 
@@ -131,6 +132,125 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOGIN SEDERHANA
+# ─────────────────────────────────────────────────────────────────────────────
+# Akses aplikasi dibatasi hingga user berhasil login.
+# Prioritas akun diambil dari st.secrets["users"], dengan fallback lokal agar
+# aplikasi tetap berjalan saat development lokal.
+
+USERS = {
+    "admin1": "admin111",
+    "admin2": "admin222",
+    "admin3": "admin333",
+}
+
+
+def get_users() -> dict[str, str]:
+    try:
+        secret_users = st.secrets["users"]
+        if hasattr(secret_users, "items"):
+            users = {str(username): str(password) for username, password in secret_users.items()}
+            if users:
+                return users
+    except Exception:
+        pass
+    return USERS
+
+
+def show_login_page() -> None:
+    st.markdown("""
+    <style>
+        .login-wrapper {
+            max-width: 420px;
+            margin: 7vh auto 0 auto;
+            padding: 0 0.5rem;
+        }
+        .login-card {
+            background: white;
+            border-radius: 16px;
+            padding: 28px 24px 22px 24px;
+            border: 1px solid rgba(45, 106, 159, 0.16);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+        }
+        .login-title {
+            font-size: 1.55rem;
+            font-weight: 700;
+            color: #1e3a5f;
+            margin-bottom: 0.35rem;
+            text-align: center;
+        }
+        .login-subtitle {
+            font-size: 0.95rem;
+            color: #5f6c7b;
+            margin-bottom: 1.25rem;
+            text-align: center;
+        }
+        .login-note {
+            font-size: 0.86rem;
+            color: #5f6c7b;
+            text-align: center;
+            margin-top: 0.75rem;
+        }
+    </style>
+    """, unsafe_allow_html=True)
+
+    st.markdown('<div class="login-wrapper">', unsafe_allow_html=True)
+    st.markdown("""
+    <div class="login-card">
+        <div class="login-title">🔐 Login Admin</div>
+        <div class="login-subtitle">
+            Silakan login untuk mengakses aplikasi prediksi kesulitan keuangan.
+        </div>
+    """, unsafe_allow_html=True)
+
+    with st.form("login_form", clear_on_submit=False):
+        username = st.text_input("Username", placeholder="Masukkan username")
+        password = st.text_input("Password", type="password", placeholder="Masukkan password")
+        submitted = st.form_submit_button("Login", use_container_width=True)
+
+    if submitted:
+        users = get_users()
+        valid_password = users.get(username, "")
+        if username in users and hmac.compare_digest(str(password), str(valid_password)):
+            st.session_state["logged_in"] = True
+            st.session_state["username"] = username
+            st.success(f"Login berhasil. Selamat datang, {username}.")
+            st.rerun()
+        else:
+            st.session_state["logged_in"] = False
+            st.session_state.pop("username", None)
+            st.error("Username atau password salah.")
+
+    st.markdown("""
+        <div class="login-note">
+            Hanya akun admin yang dapat mengakses aplikasi ini.
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+def require_login() -> None:
+    if "logged_in" not in st.session_state:
+        st.session_state["logged_in"] = False
+    if "username" not in st.session_state:
+        st.session_state["username"] = None
+
+    if not st.session_state.get("logged_in", False):
+        show_login_page()
+        st.stop()
+
+
+def logout() -> None:
+    st.session_state["logged_in"] = False
+    st.session_state["username"] = None
+    st.rerun()
+
+
+require_login()
 
 # ─────────────────────────────────────────────────────────────────────────────
 # CSS KUSTOM
@@ -1010,7 +1130,7 @@ def run_mda(df_train: pd.DataFrame, feat_cols: list) -> dict:
     coef_raw      = pd.Series(lda.coef_[0].copy(), index=feat_cols)
     intercept_raw = float(lda.intercept_[0])
 
-    # ── Langkah 2: Hitung Z_MDA dengan koefisien asli untuk cek arah ──────────
+    # ── Langkah 2: Hitung Z_MDA dengan koefisien original untuk cek arah ──────────
     z_raw         = X @ coef_raw.values + intercept_raw
     centroid_dist_raw = z_raw[y == 1].mean()
     centroid_safe_raw = z_raw[y == 0].mean()
@@ -1179,7 +1299,7 @@ for key in [
 st.markdown("""
 <div class="main-header">
   <h1>📊 Prediksi Kesulitan Keuangan — Altman Z"-Score & MDA Baru</h1>
-  <p>Model Altman Asli · MDA Koefisien Baru · Random Forest · Perbandingan 3 Model</p>
+  <p>Model Altman Original · MDA Koefisien Baru · Random Forest · Perbandingan 3 Model</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -1190,6 +1310,11 @@ st.markdown("""
 
 with st.sidebar:
     st.markdown(f"## 📊 {t('nav_title')}")
+    st.caption(f"Login sebagai: {st.session_state.get('username', '-')}")
+    if st.button("Logout", use_container_width=True):
+        logout()
+
+    st.markdown("---")
 
     page = st.radio(t("nav_go_to"), [
         t("page_home"),
@@ -1307,7 +1432,7 @@ if page == t("page_home"):
         </div>
         """, unsafe_allow_html=True)
 
-        st.markdown("### 🚦 Cutoff Altman (Referensi Asli)")
+        st.markdown("### 🚦 Cutoff Altman (Model Original)")
         cutoff_df = pd.DataFrame({
             "Zona": ["🟢 Sehat (Safe Zone)", "🟡 Abu-Abu (Grey Zone)", "🔴 Distress Zone"],
             "Rentang Z\"": [f"Z\" > {ALTMAN_SAFE}", f"{ALTMAN_DISTRESS} < Z\" ≤ {ALTMAN_SAFE}", f"Z\" ≤ {ALTMAN_DISTRESS}"],
@@ -1990,7 +2115,7 @@ elif page == t("page_crosscheck"):
         c1.metric("Total Baris Data", n_total)
         c2.metric("Z\"-Score Valid (Program)", n_zscore_valid)
         c3.metric("Baris Terpengaruh Capping X4", n_capped,
-                  help="Baris di mana X4 asli > 3.0 dan telah dibatasi ke 3.0")
+                  help="Baris di mana X4 original > 3.0 dan telah dibatasi ke 3.0")
         c4.metric("Z\"-Score dari File", "✅ Ada" if has_zscore_file else "—  Tidak Ada")
 
         st.markdown("---")
@@ -2015,7 +2140,7 @@ elif page == t("page_crosscheck"):
         if n_capped > 0:
             st.markdown(f"""
             <div class="success-box">
-            ✅ Ditemukan <b>{n_capped} baris</b> di mana X4 asli > 3.0 dan telah di-cap menjadi 3.0.
+            ✅ Ditemukan <b>{n_capped} baris</b> di mana X4 original > 3.0 dan telah di-cap menjadi 3.0.
             Ini akan menghasilkan Z"-Score program yang <b>lebih rendah</b> dari perhitungan manual
             untuk baris-baris tersebut.
             </div>
@@ -2025,7 +2150,7 @@ elif page == t("page_crosscheck"):
             if "Ticker" in df.columns:
                 cols_show = [c for c in ["Ticker","Tahun","Stockholders_Equity","Total_Liabilities"] if c in df.columns]
                 df_capped_show = df[mask_capped][cols_show].copy()
-                df_capped_show["X4_Asli"]    = x4_raw[mask_capped].round(4)
+                df_capped_show["X4_Original"]    = x4_raw[mask_capped].round(4)
                 df_capped_show["X4_Setelah_Cap"] = X4_CAP
                 df_capped_show["Selisih_X4"] = (x4_raw[mask_capped] - X4_CAP).round(4)
                 st.markdown("#### Baris yang Terpengaruh Capping X4:")
@@ -2205,7 +2330,7 @@ elif page == t("page_mda"):
 
     st.markdown("""
     <div class="info-box">
-    <b>Halaman ini mencari koefisien baru (a, b, c, d) yang menggantikan koefisien Altman asli
+    <b>Halaman ini mencari koefisien baru (a, b, c, d) yang menggantikan koefisien Altman original
     (6.56, 3.26, 6.72, 1.05)</b> menggunakan <i>Multiple Discriminant Analysis</i> (MDA).<br><br>
     MDA adalah teknik statistik yang menemukan <b>fungsi linear terbaik</b> untuk memisahkan
     dua atau lebih kelompok — dalam hal ini: perusahaan <i>Distress</i> vs <i>Non-Distress</i>.
@@ -2353,7 +2478,7 @@ elif page == t("page_mda"):
             <div class="info-box">
             <b>Apa itu MDA (Multiple Discriminant Analysis)?</b><br>
             MDA adalah teknik statistik yang ditemukan oleh R.A. Fisher (1936) dan digunakan
-            Altman (1968) untuk membangun model Z-Score aslinya. Tujuannya: mencari
+            Altman (1968) untuk membangun model Z-Score originalnya. Tujuannya: mencari
             <b>fungsi linear terbaik</b> yang memisahkan dua kelompok (Distress vs Non-Distress)
             sejauh mungkin. Di sini kita mereplikasi proses yang sama persis menggunakan
             data perusahaan properti Indonesia.
@@ -2368,7 +2493,7 @@ elif page == t("page_mda"):
             Dari total data valid, diambil <b>{train_pct}%</b> sebagai data training
             (<b>{n_tr_mda} baris</b>) menggunakan <i>Stratified Shuffle Split</i> —
             artinya proporsi Distress vs Non-Distress di training dijaga sama dengan
-            proporsi di data asli (tidak boleh kebetulan semua Distress masuk training).<br><br>
+            proporsi di data original (tidak boleh kebetulan semua Distress masuk training).<br><br>
             <ul>
             <li>🔴 Distress: <b>{n_dist_tr} perusahaan-tahun</b>
                 ({n_dist_tr/n_tr_mda*100:.1f}%)</li>
@@ -2401,7 +2526,7 @@ elif page == t("page_mda"):
             <b>Algoritma: Singular Value Decomposition (SVD)</b><br>
             SVD adalah metode numerik yang stabil untuk menghitung fungsi diskriminan,
             terutama ketika jumlah sampel relatif kecil dibanding jumlah variabel.
-            Altman menggunakan prinsip yang sama dalam penelitian aslinya (1968).
+            Altman menggunakan prinsip yang sama dalam penelitian originalnya (1968).
             </div>
             """, unsafe_allow_html=True)
 
@@ -2412,7 +2537,7 @@ elif page == t("page_mda"):
                 st.markdown(f"""
                 <div class="warning-box">
                 ℹ️ <b>Normalisasi Arah Koefisien (Transparansi Metodologi)</b><br>
-                Koefisien <i>asli</i> dari LDA:
+                Koefisien <i>original</i> dari LDA:
                 Z_raw = {coef_raw_disp.iloc[0]:.4f}·X₁ + {coef_raw_disp.iloc[1]:.4f}·X₂
                 + {coef_raw_disp.iloc[2]:.4f}·X₃ + {coef_raw_disp.iloc[3]:.4f}·X₄
                 + ({intercept_raw_disp:.4f})<br>
@@ -2464,7 +2589,7 @@ elif page == t("page_mda"):
             Aturan klasifikasi biner:<br>
             🟢 Z_MDA ≥ {c_opt:.4f} → <b>Non-Distress</b><br>
             🔴 Z_MDA &lt; {c_opt:.4f} → <b>Distress</b><br><br>
-            <small>Metode ini sama persis dengan cara Altman menentukan cutoff aslinya (1968):
+            <small>Metode ini sama persis dengan cara Altman menentukan cutoff originalnya (1968):
             titik tengah antara nilai rata-rata kelompok sehat dan distress.</small>
             </div>
             """, unsafe_allow_html=True)
@@ -2495,7 +2620,7 @@ elif page == t("page_mda"):
             🟡 {c_low:.4f} ≤ Z_MDA ≤ {c_high:.4f} → <b>Grey Zone</b> (area ketidakpastian)<br>
             🔴 Z_MDA &lt; {c_low:.4f} → <b>Distress</b><br><br>
             <small>Grey Zone adalah area di mana model tidak cukup yakin — mirip dengan zona abu-abu
-            1.10–2.60 pada Altman asli. Perusahaan di zona ini perlu pemantauan lebih lanjut.</small>
+            1.10–2.60 pada Altman original. Perusahaan di zona ini perlu pemantauan lebih lanjut.</small>
             </div>
             """, unsafe_allow_html=True)
 
@@ -2533,21 +2658,21 @@ elif page == t("page_mda"):
 
             st.markdown(f"""
             <div class="mda-box">
-            <b>Model Altman Asli (referensi):</b><br>
+            <b>Model Altman Original (sebagai referensi):</b><br>
             Z" = 6.56·X₁ + 3.26·X₂ + 6.72·X₃ + 1.05·X₄<br>
             <small>Cutoff: Sehat > 2.60 | Grey Zone 1.10–2.60 | Distress ≤ 1.10</small><br><br>
             <b>Model MDA Baru (Indonesia, setelah normalisasi):</b><br>
             Z_MDA = {coef.iloc[0]:.4f}·X₁ + {coef.iloc[1]:.4f}·X₂ + {coef.iloc[2]:.4f}·X₃ + {coef.iloc[3]:.4f}·X₄ + ({intercept:.4f})<br>
             <small>Cutoff: Sehat > {c_high:.4f} | Grey Zone {c_low:.4f}–{c_high:.4f} | Distress &lt; {c_low:.4f}</small><br><br>
-            {"<b>Koefisien asli LDA (sebelum normalisasi):</b><br>Z_raw = " + f"{coef_raw_c.iloc[0]:.4f}·X₁ + {coef_raw_c.iloc[1]:.4f}·X₂ + {coef_raw_c.iloc[2]:.4f}·X₃ + {coef_raw_c.iloc[3]:.4f}·X₄ + ({intercept_raw_c:.4f})<br>" if was_flipped_coef else ""}
-            <small>Intercept pada Altman = 0 (tidak dihitung secara eksplisit dalam formula asli).</small>
+            {"<b>Koefisien original LDA (sebelum normalisasi):</b><br>Z_raw = " + f"{coef_raw_c.iloc[0]:.4f}·X₁ + {coef_raw_c.iloc[1]:.4f}·X₂ + {coef_raw_c.iloc[2]:.4f}·X₃ + {coef_raw_c.iloc[3]:.4f}·X₄ + ({intercept_raw_c:.4f})<br>" if was_flipped_coef else ""}
+            <small>Intercept pada Altman = 0 (tidak dihitung secara eksplisit dalam formula original).</small>
             </div>
             """, unsafe_allow_html=True)
 
             # Bar chart perbandingan koefisien
             fig_coef = go.Figure()
             fig_coef.add_trace(go.Bar(
-                name="Altman Asli", x=[feat_labels.get(f, f) for f in feat_cols],
+                name="Altman Original", x=[feat_labels.get(f, f) for f in feat_cols],
                 y=[6.56, 3.26, 6.72, 1.05], marker_color="#2d6a9f", opacity=0.7
             ))
             fig_coef.add_trace(go.Bar(
@@ -2603,7 +2728,7 @@ elif page == t("page_mda"):
                 mda_zona_rows = [f"Z_MDA < {c_low:.4f}", f"{c_low:.4f} ≤ Z_MDA ≤ {c_high:.4f}", f"Z_MDA > {c_high:.4f}"]
             cutoff_comp = pd.DataFrame({
                 "Zona": ["🟢 Sehat", "🟡 Grey Zone", "🔴 Distress"],
-                "Cutoff Altman Asli": [f"Z\" > {ALTMAN_SAFE}", f"{ALTMAN_DISTRESS} < Z\" ≤ {ALTMAN_SAFE}", f"Z\" ≤ {ALTMAN_DISTRESS}"],
+                "Cutoff Altman Original": [f"Z\" > {ALTMAN_SAFE}", f"{ALTMAN_DISTRESS} < Z\" ≤ {ALTMAN_SAFE}", f"Z\" ≤ {ALTMAN_DISTRESS}"],
                 "Cutoff MDA Baru": mda_zona_rows,
             })
             st.dataframe(cutoff_comp, use_container_width=True, hide_index=True)
@@ -2756,7 +2881,7 @@ elif page == t("page_mda"):
                 st.markdown("""
                 <div class="success-box">
                 ✅ <b>Arah model MDA telah dinormalisasi agar konsisten dengan Altman</b>:
-                Koefisien asli dari LDA menghasilkan arah terbalik, namun telah dibalik tandanya
+                Koefisien original dari LDA menghasilkan arah terbalik, namun telah dibalik tandanya
                 secara otomatis sehingga Z_MDA rendah = Distress, Z_MDA tinggi = Sehat —
                 sama seperti Altman. Klasifikasi dan semua metrik tidak berubah.
                 </div>
@@ -2812,7 +2937,7 @@ elif page == t("page_eval"):
     📊 <b>Evaluasi dilakukan pada Testing Set</b> ({test_used}% dari total data)<br>
     Training: <b>{train_used}%</b> ({len(df_train)} baris) &nbsp;|&nbsp;
     Testing: <b>{test_used}%</b> ({len(df_test)} baris)<br>
-    Halaman ini membandingkan <b>tiga model</b>: Altman Asli, MDA Baru, dan Random Forest.
+    Halaman ini membandingkan <b>tiga model</b>: Altman Original, MDA Baru, dan Random Forest.
     </div>
     """, unsafe_allow_html=True)
 
@@ -2866,7 +2991,7 @@ elif page == t("page_eval"):
     met_mda = calc_metrics(y_true, y_pred_mda,    z_mda_test, higher_is_distress=False)
 
     tabs_eval = st.tabs([
-        "📈 Altman Asli",
+        "📈 Altman Original",
         "🔬 MDA Baru",
         "⚖️ Perbandingan Langsung",
         "📉 Kurva ROC",
@@ -2907,7 +3032,7 @@ elif page == t("page_eval"):
 
     # ── TAB ALTMAN ─────────────────────────────────────────────────────────────
     with tabs_eval[0]:
-        st.markdown(f"### 📈 Evaluasi Model Altman Asli (Cutoff = {ALTMAN_DISTRESS})")
+        st.markdown(f"### 📈 Evaluasi Model Altman Original (Cutoff = {ALTMAN_DISTRESS})")
         if met_alt:
             c1,c2,c3,c4,c5 = st.columns(5)
             c1.metric("Akurasi",     f"{met_alt.get('Akurasi', 0):.4f}")
@@ -2918,7 +3043,7 @@ elif page == t("page_eval"):
 
             col1, col2 = st.columns(2)
             with col1:
-                st.plotly_chart(show_cm_fig(y_true, y_pred_altman, "Confusion Matrix — Altman Asli"),
+                st.plotly_chart(show_cm_fig(y_true, y_pred_altman, "Confusion Matrix — Altman Original"),
                                 use_container_width=True)
             with col2:
                 st.dataframe(show_metrics_df(met_alt), use_container_width=True, hide_index=True)
@@ -2926,7 +3051,7 @@ elif page == t("page_eval"):
         st.markdown("""
         <div class="info-box">
         <b>Cutoff Altman:</b> Z" ≤ 1.10 → Distress | Z" > 2.60 → Sehat<br>
-        Model ini menggunakan koefisien asli Altman (1968) dan cutoff yang sama,
+        Model ini menggunakan koefisien original Altman (1968) dan cutoff yang sama,
         dievaluasi pada data perusahaan properti Indonesia.
         </div>
         """, unsafe_allow_html=True)
@@ -2967,7 +3092,7 @@ elif page == t("page_eval"):
                        "Sensitivity","Specificity","Youden's J","AUC"]
 
         comp_data = {"Metrik": metrik_keys}
-        comp_data["Altman Asli"] = [
+        comp_data["Altman Original"] = [
             f"{met_alt.get(k, 'N/A'):.4f}" if isinstance(met_alt.get(k), float) else str(met_alt.get(k,"—"))
             for k in metrik_keys
         ]
@@ -3006,7 +3131,7 @@ elif page == t("page_eval"):
 
         # Bar chart perbandingan
         metrik_vis = ["Akurasi","Sensitivity","Specificity","Youden's J"]
-        models = ["Altman Asli", "MDA Baru"]
+        models = ["Altman Original", "MDA Baru"]
         if rf_res_ev: models.append("Random Forest")
         colors = ["#2d6a9f", "#e74c3c", "#27ae60"]
 
@@ -3014,7 +3139,7 @@ elif page == t("page_eval"):
         for j, model in enumerate(models):
             vals = []
             for mk in metrik_vis:
-                src = met_alt if model == "Altman Asli" else (met_mda if model == "MDA Baru" else met_rf)
+                src = met_alt if model == "Altman Original" else (met_mda if model == "MDA Baru" else met_rf)
                 v = src.get(mk)
                 vals.append(v if v is not None else 0)
             fig_comp.add_trace(go.Bar(name=model, x=metrik_vis, y=vals,
@@ -3026,7 +3151,7 @@ elif page == t("page_eval"):
         # Simpan eval_results ke session — format numeric untuk export + format string untuk tampilan
         # Buat versi numerik (untuk export Excel dengan angka, bukan string)
         comp_data_num = {"Metrik": metrik_keys}
-        comp_data_num["Altman Asli"] = [met_alt.get(k) for k in metrik_keys]
+        comp_data_num["Altman Original"] = [met_alt.get(k) for k in metrik_keys]
         comp_data_num["MDA Baru"]    = [met_mda.get(k) for k in metrik_keys]
         if rf_res_ev is not None:
             comp_data_num["Random Forest"] = [met_rf.get(k) for k in metrik_keys]
@@ -3089,7 +3214,7 @@ elif page == t("page_eval"):
 
             fig_roc = go.Figure()
             fig_roc.add_trace(go.Scatter(x=fpr_alt, y=tpr_alt, mode="lines",
-                                         name=f"Altman Asli (AUC={auc_alt:.4f})",
+                                         name=f"Altman Original (AUC={auc_alt:.4f})",
                                          line=dict(color="#2d6a9f", width=2.5)))
             fig_roc.add_trace(go.Scatter(x=fpr_mda, y=tpr_mda, mode="lines",
                                          name=f"MDA Baru (AUC={auc_mda:.4f})",
@@ -3428,7 +3553,7 @@ elif page == t("page_summary"):
     st.markdown("### 1️⃣ Ringkasan Cutoff")
     cutoff_tbl = pd.DataFrame({
         "Zona": ["🟢 Sehat", "🟡 Grey Zone", "🔴 Distress"],
-        "Altman Asli": [f"Z\" > {ALTMAN_SAFE}", f"{ALTMAN_DISTRESS} < Z\" ≤ {ALTMAN_SAFE}", f"Z\" ≤ {ALTMAN_DISTRESS}"],
+        "Altman Original": [f"Z\" > {ALTMAN_SAFE}", f"{ALTMAN_DISTRESS} < Z\" ≤ {ALTMAN_SAFE}", f"Z\" ≤ {ALTMAN_DISTRESS}"],
         "MDA Baru": [
             f"Z_MDA > {mda_res_s['c_high']:.4f}" if mda_res_s else "—",
             f"{mda_res_s['c_low']:.4f} ≤ Z_MDA ≤ {mda_res_s['c_high']:.4f}" if mda_res_s else "—",
@@ -3457,7 +3582,7 @@ elif page == t("page_summary"):
 
         cols_dist = st.columns(2 if "Klasifikasi_MDA" not in df.columns else 3)
         with cols_dist[0]:
-            st.markdown("**Altman Asli:**")
+            st.markdown("**Altman Original:**")
             for z in zona_labels:
                 n = (df["Klasifikasi_Altman"]==z).sum()
                 st.markdown(f"{'🟢' if z=='Sehat' else '🟡' if z=='Grey Zone' else '🔴'} **{z}**: {n} ({n/n_total*100:.1f}%)")
